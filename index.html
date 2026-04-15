@@ -1,0 +1,538 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SENA: World of Lenses - Ultra Interactive</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Orbitron:wght@400;700&family=Rajdhani:wght@300;500;700&display=swap" rel="stylesheet">
+    
+    <style>
+        :root {
+            --neon-cyan: #00f3ff;
+            --neon-pink: #ff00ff;
+            --neon-purple: #9d00ff;
+            --dark-bg: #020205;
+        }
+
+        body {
+            font-family: 'Rajdhani', sans-serif;
+            background: var(--dark-bg);
+            color: #e0e0e0;
+            overflow-x: hidden;
+            cursor: crosshair;
+        }
+
+        /* Background Matrix Effect */
+        #bg-canvas {
+            position: fixed;
+            top: 0;
+            left: 0;
+            z-index: -1;
+            opacity: 0.3;
+        }
+
+        h1, h2, h3, .game-font {
+            font-family: 'Press Start 2P', cursive;
+            text-transform: uppercase;
+        }
+
+        .tech-font {
+            font-family: 'Orbitron', sans-serif;
+        }
+
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.02);
+            backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.05);
+            border-radius: 24px;
+            transition: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        .glass-panel:hover {
+            border-color: var(--neon-cyan);
+            box-shadow: 0 0 30px rgba(0, 243, 255, 0.15);
+            transform: translateY(-5px);
+        }
+
+        .nav-link {
+            transition: all 0.3s ease;
+            position: relative;
+        }
+        .nav-link:hover { color: var(--neon-cyan); text-shadow: 0 0 8px var(--neon-cyan); }
+
+        .scanline {
+            width: 100%;
+            height: 4px;
+            background: rgba(255, 255, 255, 0.03);
+            position: fixed;
+            z-index: 100;
+            pointer-events: none;
+            animation: move-scanline 12s linear infinite;
+        }
+
+        @keyframes move-scanline {
+            0% { top: -5%; }
+            100% { top: 100%; }
+        }
+
+        .terminal-text {
+            border-right: 2px solid var(--neon-cyan);
+            white-space: nowrap;
+            overflow: hidden;
+            animation: typing 3.5s steps(40, end), blink .75s step-end infinite;
+        }
+
+        @keyframes typing { from { width: 0 } to { width: 100% } }
+        @keyframes blink { from, to { border-color: transparent } 50% { border-color: var(--neon-cyan); } }
+
+        /* Level Badges */
+        .level-badge {
+            display: inline-block;
+            padding: 4px 12px;
+            background: linear-gradient(90deg, var(--neon-purple), transparent);
+            border-left: 4px solid var(--neon-cyan);
+            font-size: 0.7rem;
+            margin-bottom: 1rem;
+        }
+
+        /* Interactive Flip Cards */
+        .flip-card { height: 280px; perspective: 1000px; }
+        .flip-card-inner {
+            position: relative;
+            width: 100%;
+            height: 100%;
+            transition: transform 0.6s;
+            transform-style: preserve-3d;
+        }
+        .flip-card:hover .flip-card-inner { transform: rotateY(180deg); }
+        .flip-card-front, .flip-card-back {
+            position: absolute;
+            width: 100%;
+            height: 100%;
+            backface-visibility: hidden;
+            border-radius: 1rem;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            padding: 1.5rem;
+            border: 1px solid rgba(255,255,255,0.1);
+        }
+        .flip-card-front { background: rgba(10, 10, 20, 0.9); }
+        .flip-card-back { 
+            background: linear-gradient(135deg, var(--neon-cyan), var(--neon-purple)); 
+            transform: rotateY(180deg);
+            color: #000;
+        }
+
+        .scroll-indicator {
+            position: absolute;
+            bottom: 30px;
+            left: 50%;
+            transform: translateX(-50%);
+            animation: bounce 2s infinite;
+        }
+
+        @keyframes bounce { 0%, 20%, 50%, 80%, 100% {transform: translateY(0) translateX(-50%);} 40% {transform: translateY(-10px) translateX(-50%);} 60% {transform: translateY(-5px) translateX(-50%);} }
+        
+        .progress-bar-container {
+            width: 100%;
+            height: 6px;
+            background: rgba(255,255,255,0.1);
+            border-radius: 3px;
+            overflow: hidden;
+        }
+        .progress-fill {
+            height: 100%;
+            background: var(--neon-cyan);
+            width: 0%;
+            transition: width 1s ease-out;
+            box-shadow: 0 0 10px var(--neon-cyan);
+        }
+
+        .radar-active {
+            filter: drop-shadow(0 0 15px var(--neon-pink));
+        }
+    </style>
+</head>
+<body class="antialiased">
+
+    <canvas id="bg-canvas"></canvas>
+    <div class="scanline"></div>
+
+    <!-- PERSISTENT HUD NAVIGATION -->
+    <nav class="fixed top-0 w-full z-50 bg-black/80 border-b border-cyan-500/20 backdrop-blur-md">
+        <div class="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-full border-2 border-cyan-500 flex items-center justify-center animate-spin-slow">
+                    <span class="text-cyan-500 text-xs">◈</span>
+                </div>
+                <div class="hidden sm:block">
+                    <span class="game-font text-[9px] block text-cyan-500">System_V2.5</span>
+                    <span class="tech-font font-bold text-lg tracking-tighter">SENA_METRICS</span>
+                </div>
+            </div>
+            <div class="flex items-center space-x-6">
+                <a href="#lobby" class="nav-link tech-font text-[10px] uppercase">Lobby</a>
+                <a href="#core" class="nav-link tech-font text-[10px] uppercase">Core</a>
+                <a href="#iteration" class="nav-link tech-font text-[10px] uppercase">Ciclo</a>
+                <a href="#quests" class="nav-link tech-font text-[10px] uppercase">Quests</a>
+                <a href="#boss" class="nav-link tech-font text-[10px] uppercase text-pink-500 font-bold">Boss_Lenses</a>
+            </div>
+        </div>
+    </nav>
+
+    <!-- LEVEL 01: SPLASH LOBBY -->
+    <header id="lobby" class="relative min-h-screen flex flex-col items-center justify-center text-center px-4">
+        <div class="level-badge game-font">Level 01: User Login</div>
+        <h1 class="text-4xl md:text-7xl mb-6 tracking-tighter leading-none">
+            DISEÑO DE <br>
+            <span class="text-cyan-400 drop-shadow-[0_0_15px_var(--neon-cyan)]">VIDEOJUEGOS</span>
+        </h1>
+        <div class="w-full max-w-xl mx-auto mb-10 overflow-hidden">
+            <p class="terminal-text tech-font text-stone-400 text-sm md:text-base">
+                > Cargando metodología de lentes de Jesse Schell... [OK]
+            </p>
+        </div>
+        <div class="flex flex-wrap justify-center gap-4">
+            <button onclick="document.getElementById('core').scrollIntoView({behavior:'smooth'})" class="bg-cyan-600 hover:bg-cyan-400 text-black tech-font font-bold py-4 px-8 rounded-sm transition-all transform hover:scale-105 active:scale-95">
+                START_MISSION
+            </button>
+            <div class="p-[1px] bg-gradient-to-r from-cyan-500 to-purple-600 rounded-sm">
+                <div class="bg-black py-4 px-8 tech-font text-xs">PLAYER_01: ONLINE</div>
+            </div>
+        </div>
+        <div class="scroll-indicator">
+            <span class="tech-font text-[10px] text-cyan-500">SCROLL</span>
+        </div>
+    </header>
+
+    <main class="max-w-7xl mx-auto px-6 space-y-48 pb-48">
+
+        <!-- LEVEL 02: THE CORE EXPERIENCE -->
+        <section id="core" class="scroll-mt-32">
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-16 items-center">
+                <div class="glass-panel p-12 relative overflow-hidden group">
+                    <div class="absolute top-0 right-0 p-4 opacity-10 group-hover:opacity-100 transition-opacity">
+                        <span class="game-font text-[8px] text-cyan-400">02_CORE</span>
+                    </div>
+                    <h2 class="text-2xl text-white mb-8 border-l-4 border-cyan-500 pl-6">Mente del Jugador</h2>
+                    <p class="tech-font text-stone-400 mb-8 leading-relaxed">
+                        Un juego es una <span class="text-cyan-400">experiencia psicológica</span>. No diseñamos el juego en sí, diseñamos el camino para que el jugador cree su propia narrativa emocional.
+                    </p>
+                    <div class="space-y-6">
+                        <div onmouseover="updateProgress('p1', 100)" class="space-y-2">
+                            <div class="flex justify-between tech-font text-[10px] text-cyan-500"><span>INMERSIÓN</span><span id="p1-val">0%</span></div>
+                            <div class="progress-bar-container"><div id="p1" class="progress-fill"></div></div>
+                        </div>
+                        <div onmouseover="updateProgress('p2', 85)" class="space-y-2">
+                            <div class="flex justify-between tech-font text-[10px] text-pink-500"><span>DESAFÍO</span><span id="p2-val">0%</span></div>
+                            <div class="progress-bar-container"><div id="p2" class="progress-fill" style="background:var(--neon-pink); box-shadow:0 0 10px var(--neon-pink)"></div></div>
+                        </div>
+                        <div onmouseover="updateProgress('p3', 95)" class="space-y-2">
+                            <div class="flex justify-between tech-font text-[10px] text-purple-500"><span>RECOMPENSA</span><span id="p3-val">0%</span></div>
+                            <div class="progress-bar-container"><div id="p3" class="progress-fill" style="background:var(--neon-purple); box-shadow:0 0 10px var(--neon-purple)"></div></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="glass-panel p-6 text-center border-t-2 border-cyan-500">
+                        <span class="text-3xl block mb-2">🔭</span>
+                        <span class="tech-font text-[10px] text-white">OBSERVACIÓN</span>
+                    </div>
+                    <div class="glass-panel p-6 text-center border-t-2 border-pink-500">
+                        <span class="text-3xl block mb-2">👂</span>
+                        <span class="tech-font text-[10px] text-white">ESCUCHA</span>
+                    </div>
+                    <div class="glass-panel p-6 text-center border-t-2 border-purple-500">
+                        <span class="text-3xl block mb-2">🧠</span>
+                        <span class="tech-font text-[10px] text-white">ANÁLISIS</span>
+                    </div>
+                    <div class="glass-panel p-6 text-center border-t-2 border-amber-500">
+                        <span class="text-3xl block mb-2">✍️</span>
+                        <span class="tech-font text-[10px] text-white">ITERACIÓN</span>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- LEVEL 03: THE LOOP -->
+        <section id="iteration" class="scroll-mt-32">
+            <div class="text-center mb-16">
+                <div class="level-badge game-font">Level 03: The Loop</div>
+                <h2 class="text-2xl text-white">Ciclo de Desarrollo</h2>
+            </div>
+            <div class="flex flex-col md:flex-row items-center justify-between gap-8 relative">
+                <!-- SVG Connector line hidden on mobile -->
+                <div class="hidden md:block absolute top-1/2 left-0 w-full h-[1px] bg-cyan-500/20 -z-10"></div>
+                
+                <div class="glass-panel p-6 w-full md:w-64 text-center group cursor-pointer" onclick="activateStep(this, 'Identificar el problema raíz del diseño.')">
+                    <div class="w-12 h-12 bg-cyan-500/10 rounded-full flex items-center justify-center mx-auto mb-4 border border-cyan-500">01</div>
+                    <h3 class="tech-font text-xs text-white">DEFINICIÓN</h3>
+                </div>
+                <div class="glass-panel p-6 w-full md:w-64 text-center group cursor-pointer" onclick="activateStep(this, 'Generar soluciones sin juzgar la calidad aún.')">
+                    <div class="w-12 h-12 bg-pink-500/10 rounded-full flex items-center justify-center mx-auto mb-4 border border-pink-500">02</div>
+                    <h3 class="tech-font text-xs text-white">IDEACIÓN</h3>
+                </div>
+                <div class="glass-panel p-6 w-full md:w-64 text-center group cursor-pointer" onclick="activateStep(this, 'Materializar la idea en una forma jugable rápida.')">
+                    <div class="w-12 h-12 bg-purple-500/10 rounded-full flex items-center justify-center mx-auto mb-4 border border-purple-500">03</div>
+                    <h3 class="tech-font text-xs text-white">PROTOTIPO</h3>
+                </div>
+                <div class="glass-panel p-6 w-full md:w-64 text-center group cursor-pointer" onclick="activateStep(this, 'Obtener feedback real y volver al paso 01.')">
+                    <div class="w-12 h-12 bg-amber-500/10 rounded-full flex items-center justify-center mx-auto mb-4 border border-amber-500">04</div>
+                    <h3 class="tech-font text-xs text-white">TESTING</h3>
+                </div>
+            </div>
+            <div id="step-info" class="mt-12 p-6 bg-cyan-900/10 border border-cyan-500/20 text-center tech-font text-sm text-cyan-400 min-h-[60px] flex items-center justify-center">
+                Haga clic en un paso del ciclo para ver detalles del proceso.
+            </div>
+        </section>
+
+        <!-- LEVEL 04: QUESTS (MYTHS) -->
+        <section id="quests" class="scroll-mt-32">
+            <h2 class="text-center text-xl mb-16 text-white"><span class="level-badge game-font">Level 04</span> <br> DESAFÍO DE MITOS</h2>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-8">
+                <div class="flip-card">
+                    <div class="flip-card-inner">
+                        <div class="flip-card-front" style="border-top: 4px solid var(--neon-cyan)">
+                            <span class="text-5xl mb-4">🖥️</span>
+                            <span class="game-font text-[10px]">PROGRAMACIÓN</span>
+                            <p class="text-[9px] mt-4 tech-font opacity-50">CLICK PARA REVELAR</p>
+                        </div>
+                        <div class="flip-card-back">
+                            <h3 class="game-font text-xs mb-4">MISIÓN FALLIDA</h3>
+                            <p class="tech-font text-xs px-4 text-center">Un gran diseñador no necesita programar. Necesita entender cómo las reglas afectan la emoción. El diseño es agnóstico a la tecnología.</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="flip-card">
+                    <div class="flip-card-inner">
+                        <div class="flip-card-front" style="border-top: 4px solid var(--neon-pink)">
+                            <span class="text-5xl mb-4">📐</span>
+                            <span class="game-font text-[10px]">INSPIRACIÓN</span>
+                            <p class="text-[9px] mt-4 tech-font opacity-50">CLICK PARA REVELAR</p>
+                        </div>
+                        <div class="flip-card-back">
+                            <h3 class="game-font text-xs mb-4">SISTEMA REINICIADO</h3>
+                            <p class="tech-font text-xs px-4 text-center">No mires solo otros juegos. Mira la arquitectura, la psicología, la música y el deporte. La verdadera innovación viene de fuera de la pantalla.</p>
+                        </div>
+                    </div>
+                </div>
+                <div class="flip-card">
+                    <div class="flip-card-inner">
+                        <div class="flip-card-front" style="border-top: 4px solid var(--neon-purple)">
+                            <span class="text-5xl mb-4">🎯</span>
+                            <span class="game-font text-[10px]">CREATIVIDAD</span>
+                            <p class="text-[9px] mt-4 tech-font opacity-50">CLICK PARA REVELAR</p>
+                        </div>
+                        <div class="flip-card-back">
+                            <h3 class="game-font text-xs mb-4">LOGRO DESBLOQUEADO</h3>
+                            <p class="tech-font text-xs px-4 text-center">El diseño es un músculo. Schell propone los lentes no como reglas, sino como herramientas de inspección diaria para mejorar tu visión.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- FINAL BOSS: THE RADAR -->
+        <section id="boss" class="scroll-mt-32">
+            <div class="text-center mb-16">
+                <div class="level-badge game-font">Final Boss: The Radar</div>
+                <h2 class="text-3xl text-white mb-4">EL ESPECTRO DE LENTES</h2>
+                <p class="tech-font text-stone-500 uppercase tracking-widest text-xs">Interactúa con los puntos para extraer datos del núcleo</p>
+            </div>
+            
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-12 bg-black/40 p-10 rounded-3xl border border-white/5 backdrop-blur-sm relative overflow-hidden">
+                <div class="absolute inset-0 bg-cyan-500/5 pointer-events-none"></div>
+                <div class="h-[450px] z-10">
+                    <canvas id="lensesChart"></canvas>
+                </div>
+                <div id="lenses-panel" class="flex flex-col justify-center p-10 bg-black/60 rounded-2xl border border-cyan-500/20 z-10 min-h-[400px]">
+                    <div class="text-center space-y-6">
+                        <div class="text-7xl animate-pulse opacity-20">📡</div>
+                        <h3 class="tech-font text-cyan-500 text-sm">ESCANEANDO SECTOR...</h3>
+                        <p class="text-[10px] tech-font text-stone-600">MUEVA EL CURSOR SOBRE EL RADAR PARA DESBLOQUEAR INFORMACIÓN CLAVE DE JESSE SCHELL.</p>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <footer class="bg-black py-24 border-t border-cyan-900">
+        <div class="max-w-7xl mx-auto px-6 text-center">
+            <div class="game-font text-[10px] text-stone-600 mb-8 tracking-[1rem]">CREDITS</div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-8 mb-16 max-w-2xl mx-auto">
+                <div><p class="tech-font text-[10px] text-cyan-400">RESEARCH</p><p class="text-xs">Felipe Fagua</p></div>
+                <div><p class="tech-font text-[10px] text-pink-400">TECH_ADVISOR</p><p class="text-xs">Eivar Rojas</p></div>
+                <div><p class="tech-font text-[10px] text-purple-400">PEDAGOGY</p><p class="text-xs">Magda Trujillo</p></div>
+            </div>
+            <p class="game-font text-[8px] text-stone-800">SENA WORLD OF LENSES // SYSTEM_REBOOT_2026</p>
+        </div>
+    </footer>
+
+    <script>
+        // --- Matrix/Cyber Background ---
+        const canvas = document.getElementById('bg-canvas');
+        const ctx = canvas.getContext('2d');
+        let width, height;
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+
+        window.addEventListener('resize', resize);
+        resize();
+
+        const dots = Array(100).fill().map(() => ({
+            x: Math.random() * width,
+            y: Math.random() * height,
+            vx: (Math.random() - 0.5) * 0.5,
+            vy: (Math.random() - 0.5) * 0.5,
+            size: Math.random() * 2
+        }));
+
+        function animateBg() {
+            ctx.clearRect(0, 0, width, height);
+            ctx.fillStyle = '#00f3ff';
+            dots.forEach(dot => {
+                dot.x += dot.vx;
+                dot.y += dot.vy;
+                if (dot.x < 0 || dot.x > width) dot.vx *= -1;
+                if (dot.y < 0 || dot.y > height) dot.vy *= -1;
+                ctx.beginPath();
+                ctx.arc(dot.x, dot.y, dot.size, 0, Math.PI * 2);
+                ctx.fill();
+            });
+            requestAnimationFrame(animateBg);
+        }
+        animateBg();
+
+        // --- Interaction Logic ---
+        function updateProgress(id, val) {
+            const el = document.getElementById(id);
+            const valEl = document.getElementById(id + '-val');
+            el.style.width = val + '%';
+            valEl.innerText = val + '%';
+        }
+
+        function activateStep(el, text) {
+            // Reset others
+            document.querySelectorAll('#iteration .glass-panel').forEach(p => {
+                p.style.borderColor = 'rgba(255,255,255,0.05)';
+                p.style.background = 'rgba(255,255,255,0.02)';
+            });
+            // Set active
+            el.style.borderColor = 'var(--neon-cyan)';
+            el.style.background = 'rgba(0, 243, 255, 0.05)';
+            document.getElementById('step-info').innerText = text;
+        }
+
+        // --- Data & Charts ---
+        const lensesInfo = {
+            'Jugador': { 
+                icon: '👤', 
+                color: 'text-cyan-400', 
+                desc: 'Todo se basa en entender a quién va dirigido el juego. Su psicología y motivación son el centro de todo.', 
+                list: ['# Lente 16: El Jugador', '# Lente 20: Juicio', '# Lente 47: Empatía'] 
+            },
+            'Experiencia': { 
+                icon: '✨', 
+                color: 'text-pink-500', 
+                desc: 'No diseñamos un objeto, diseñamos un momento en el tiempo. La experiencia es lo que queda en la memoria.', 
+                list: ['# Lente 1: Experiencia', '# Lente 3: Diversión', '# Lente 63: Belleza'] 
+            },
+            'Sistemas': { 
+                icon: '⚙️', 
+                color: 'text-purple-400', 
+                desc: 'Las reglas y mecánicas que interactúan entre sí. El balance entre reto y habilidad es crítico.', 
+                list: ['# Lente 31: Reto', '# Lente 5: Valor', '# Lente 27: Habilidad'] 
+            },
+            'Negocio': { 
+                icon: '💼', 
+                color: 'text-blue-500', 
+                desc: 'El juego como producto. Tiempos, costos y requerimientos del cliente que deben cumplirse.', 
+                list: ['# Lente 12: Problema', '# Lente 96: Dinero', '# Lente 98: Tiempo'] 
+            },
+            'Equipo': { 
+                icon: '🤝', 
+                color: 'text-indigo-400', 
+                desc: 'Cómo el diseñador comunica su visión. La escucha activa y la colaboración son las llaves del éxito.', 
+                list: ['# Lente 2: Escucha', '# Lente 90: Documentos', '# Lente 100: Amor'] 
+            }
+        };
+
+        document.addEventListener('DOMContentLoaded', () => {
+            Chart.defaults.color = '#555';
+            Chart.defaults.font.family = 'Orbitron';
+
+            const lensesChart = new Chart(document.getElementById('lensesChart'), {
+                type: 'radar',
+                data: {
+                    labels: ['Jugador', 'Experiencia', 'Sistemas', 'Negocio', 'Equipo'],
+                    datasets: [{
+                        label: 'Power Level',
+                        data: [100, 100, 100, 100, 100],
+                        backgroundColor: 'rgba(0, 243, 255, 0.1)',
+                        borderColor: '#00f3ff',
+                        pointBackgroundColor: '#ff00ff',
+                        pointHoverRadius: 10,
+                        borderWidth: 2
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        r: {
+                            angleLines: { color: 'rgba(255,255,255,0.05)' },
+                            grid: { color: 'rgba(255,255,255,0.05)' },
+                            pointLabels: { color: '#fff', font: { size: 10 } },
+                            ticks: { display: false },
+                            suggestedMin: 0
+                        }
+                    },
+                    plugins: { legend: { display: false } },
+                    onHover: (event, activeElements) => {
+                        if (activeElements.length > 0) {
+                            const idx = activeElements[0].index;
+                            const key = lensesChart.data.labels[idx];
+                            showLensData(key);
+                            event.native.target.classList.add('radar-active');
+                        } else {
+                            event.native.target.classList.remove('radar-active');
+                        }
+                    }
+                }
+            });
+
+            function showLensData(key) {
+                const info = lensesInfo[key];
+                const panel = document.getElementById('lenses-panel');
+                panel.innerHTML = `
+                    <div class="animate-in fade-in zoom-in duration-300">
+                        <div class="flex items-center gap-6 mb-6">
+                            <span class="text-6xl">${info.icon}</span>
+                            <div>
+                                <h3 class="game-font text-lg ${info.color}">${key}</h3>
+                                <p class="tech-font text-[9px] text-stone-500 uppercase">Data_Sector: Unlocked</p>
+                            </div>
+                        </div>
+                        <p class="tech-font text-white text-sm mb-8 leading-relaxed">${info.desc}</p>
+                        <div class="grid grid-cols-1 gap-2">
+                            ${info.list.map(l => `
+                                <div class="bg-white/5 p-3 rounded border border-white/10 tech-font text-[10px] hover:border-cyan-500/50 transition-colors">
+                                    ${l}
+                                </div>
+                            `).join('')}
+                        </div>
+                    </div>
+                `;
+            }
+        });
+    </script>
+</body>
+</html>
